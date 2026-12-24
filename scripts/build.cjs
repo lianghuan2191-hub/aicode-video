@@ -8,6 +8,8 @@ const targets = [
   ['src/main.js', 'dist/main.js'],
   ['src/pages/config.html', 'pages/config.html'],
   ['src/pages/config.html', 'dist/pages/config.html'],
+  ['icons/free-media.png', 'dist/icons/free-media.png'],
+  ['icons/free-media.png', 'dist/icons/free-media.png'],
 ];
 
 for (const [source, target] of targets) {

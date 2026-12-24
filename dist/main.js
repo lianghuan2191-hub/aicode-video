@@ -6,6 +6,8 @@ const path = require("path");
 const http = require("http");
 const https = require("https");
 const readline = require("readline");
+const dns = require("dns").promises;
+const net = require("net");
 
 const PLUGIN_ID = "agnes.free-media";
 const DATA_DIR = process.env.AICODE_DATA_DIR || path.join(os.homedir(), ".aicode", "plugins", "data", PLUGIN_ID);
@@ -29,7 +31,7 @@ const PROVIDERS = {
   doubao: { name: "豆包 Seedream / Seedance", image: true, video: true, imageModels: ["doubao-seedream-5-5-261028", "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915", "doubao-seedream-4-0-260415"], videoModels: ["doubao-seedance-2-6-261215", "doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"] },
   custom: { name: "自定义 OpenAI 兼容", image: true, video: true, imageModels: [], videoModels: [] }
 };
-const PROVIDER_SECRET_PREFIX = "provider-key:";
+const PROVIDER_SECRET_PREFIX = "fm-";
 const USER_AGENT = "AiCode-AgnesFreeMedia/1.0";
 
 function normalizeBase(url) {
@@ -181,7 +183,7 @@ async function readSecret(key) {
   try {
     result = await hostCall("host.secrets.get", { key });
   } catch (error) {
-    return "";
+    throw new Error("宿主密钥库读取失败");
   }
   if (typeof result === "string") return result.trim();
   if (result && typeof result === "object") {
@@ -266,17 +268,23 @@ async function providerRequest(providerId, pathname, options) {
   const provider = settings.providers[providerId];
   if (!provider || !PROVIDERS[providerId]) throw new Error("未知供应商：" + providerId);
   if (!provider.enabled && !(options && options.allowDisabled)) throw new Error(provider.name + " 已停用");
-  const baseUrl = validateProviderBaseUrl(provider.baseUrl);
-  const pool = await readProviderKeyRecords(providerId);
-  requireApiKey(pool.keys.length ? pool.keys[0].value : "");
-  const available = pool.keys.filter((key) => providerState(providerId, key.id).cooldownUntil <= Date.now());
-  const preferred = options && options.preferredKeyId ? pool.keys.find((key) => key.id === options.preferredKeyId) : null;
+  const baseUrl = validateProviderBaseUrl(options && options.baseUrl ? options.baseUrl : provider.baseUrl);
+  const temporaryKey = options && typeof options.apiKey === "string" ? options.apiKey.trim() : "";
+  if (temporaryKey && /[\r\n]/.test(temporaryKey)) throw new Error("API Key 不能包含换行");
+  if (temporaryKey.length > 8192) throw new Error("API Key 过长");
+  const pool = temporaryKey ? { keys: [] } : await readProviderKeyRecords(providerId);
+  const keys = temporaryKey ? [{ id: "temporary-test", value: temporaryKey }] : pool.keys;
+  requireApiKey(keys.length ? keys[0].value : "");
+  const available = temporaryKey ? keys : keys.filter((key) => providerState(providerId, key.id).cooldownUntil <= Date.now());
+  const preferred = options && options.preferredKeyId ? keys.find((key) => key.id === options.preferredKeyId) : null;
   const preferredAvailable = preferred && providerState(providerId, preferred.id).cooldownUntil <= Date.now();
-  let list = available.length ? available.slice() : [];
-  if (preferred && pool.keys.some((key) => key.id === preferred.id) && preferredAvailable) list = options.exclusiveKey ? [preferred] : [preferred].concat(list.filter((key) => key.id !== preferred.id));
+  const priorityKey = provider.keyStrategy === "priority" && !preferred && !temporaryKey ? keys[0] : null;
+  if (priorityKey && providerState(providerId, priorityKey.id).cooldownUntil > Date.now()) throw new Error("优先 Key 正在冷却，请稍后重试或切换为轮询策略");
+  let list = priorityKey ? [priorityKey] : available.length ? available.slice() : [];
+  if (preferred && keys.some((key) => key.id === preferred.id)) list = preferredAvailable ? (options.exclusiveKey ? [preferred] : [preferred].concat(list.filter((key) => key.id !== preferred.id))) : [];
   if (!list.length) {
-    if (!pool.keys.length) throw new Error("没有启用的 API Key，请在供应商设置中启用至少一个 Key");
-    const nextTime = Math.min.apply(null, pool.keys.map((key) => providerState(providerId, key.id).cooldownUntil));
+    if (!keys.length) throw new Error("没有启用的 API Key，请在供应商设置中添加或启用一个 Key");
+    const nextTime = Math.min.apply(null, keys.map((key) => providerState(providerId, key.id).cooldownUntil));
     const seconds = Math.max(1, Math.ceil((nextTime - Date.now()) / 1000));
     throw new Error("该供应商的所有 Key 正在冷却，约 " + seconds + " 秒后可重试");
   }
@@ -398,7 +406,8 @@ function requestOnce(url, options) {
         path: target.pathname + target.search,
         method: options.method,
         headers,
-        timeout: options.timeoutMs
+        timeout: options.timeoutMs,
+        ...(options.lookup ? { lookup: options.lookup } : {})
       },
       (res) => {
         const chunks = [];
@@ -444,12 +453,20 @@ async function request(url, options) {
       headers: settings.headers || {},
       body: settings.body,
       timeoutMs: settings.timeoutMs || 60000,
-      maxBytes: settings.maxBytes
+      maxBytes: settings.maxBytes,
+      lookup: settings.lookup
     });
     const location = response.headers.location;
-    if ([301, 302, 303, 307, 308].indexOf(response.status) >= 0 && location && redirects < 3) {
+    if ([301, 302, 303, 307, 308].indexOf(response.status) >= 0 && location) {
+      if (settings.lookup) throw new Error("媒体下载地址不允许重定向");
+      if (redirects >= 3) throw new Error("下载重定向次数超过限制");
+      const nextUrl = new URL(location, currentUrl);
+      const previousUrl = new URL(currentUrl);
+      if (nextUrl.protocol !== previousUrl.protocol || nextUrl.hostname !== previousUrl.hostname || nextUrl.port !== previousUrl.port) {
+        throw new Error("下载地址不允许跨主机重定向");
+      }
       redirects += 1;
-      currentUrl = new URL(location, currentUrl).toString();
+      currentUrl = nextUrl.toString();
       continue;
     }
     return response;
@@ -482,7 +499,7 @@ async function requestJsonOnce(url, options) {
 }
 
 async function requestJson(url, options) {
-  const attempts = options.retries === undefined ? 3 : options.retries + 1;
+  const attempts = Number.isInteger(options.retries) && options.retries > 0 ? options.retries + 1 : 1;
   let result = null;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     result = await requestJsonOnce(url, options);
@@ -547,9 +564,50 @@ function timestamp() {
   );
 }
 
+function isPrivateAddress(address) {
+  const value = String(address || "").toLowerCase().replace(/^\[(.*)\]$/, "$1").split("%")[0];
+  if (net.isIPv4(value)) {
+    const parts = value.split(".").map(Number);
+    return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 || parts[0] >= 224 ||
+      (parts[0] === 169 && parts[1] === 254) ||
+      (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+      (parts[0] === 192 && (parts[1] === 0 || parts[1] === 168)) ||
+      (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) ||
+      (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19));
+  }
+  if (net.isIPv6(value)) {
+    if (value === "::" || value === "::1" || value.startsWith("fc") || value.startsWith("fd") || value.startsWith("fe8") || value.startsWith("fe9") || value.startsWith("fea") || value.startsWith("feb") || value.startsWith("ff")) return true;
+    const groups = value.split(":");
+    if (groups.length === 8 && groups.slice(0, 5).every((item) => item === "0") && groups[5] && groups[5].toLowerCase() === "ffff") {
+      const high = parseInt(groups[6], 16);
+      const low = parseInt(groups[7], 16);
+      if (Number.isFinite(high) && Number.isFinite(low)) return isPrivateAddress(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+    }
+    return !value.startsWith("2") && !value.startsWith("3");
+  }
+  return true;
+}
+
+async function getPublicDownloadPolicy(rawUrl) {
+  const target = new URL(String(rawUrl || ""));
+  if (!["http:", "https:"].includes(target.protocol) || target.username || target.password) throw new Error("下载地址必须是无认证信息的 HTTP/HTTPS URL");
+  if (target.hostname === "localhost" || target.hostname.endsWith(".localhost") || target.hostname.endsWith(".local")) throw new Error("不允许从本机地址下载媒体");
+  const records = net.isIP(target.hostname) ? [{ address: target.hostname, family: net.isIP(target.hostname) }] : await dns.lookup(target.hostname, { all: true, verbatim: true });
+  if (!records.length || records.some((item) => isPrivateAddress(item.address))) throw new Error("下载地址解析到了非公网地址");
+  const pinned = records[0];
+  return {
+    url: target.toString(),
+    lookup: (hostname, options, callback) => {
+      if (hostname.toLowerCase() !== target.hostname.toLowerCase()) return callback(new Error("下载重定向主机不一致"));
+      if (options && options.all) return callback(null, records);
+      return callback(null, pinned.address, pinned.family);
+    }
+  };
+}
+
 async function downloadFile(url, dir, prefix, fallbackExt) {
-  if (!/^https?:\/\//i.test(String(url || ""))) throw new Error("只支持 HTTP/HTTPS 下载地址");
-  const response = await request(url, { method: "GET", timeoutMs: 90000, maxBytes: 100 * 1024 * 1024 });
+  const policy = await getPublicDownloadPolicy(url);
+  const response = await request(policy.url, { method: "GET", timeoutMs: 90000, maxBytes: 100 * 1024 * 1024, lookup: policy.lookup });
   if (response.status < 200 || response.status >= 300) {
     throw new Error("下载失败：HTTP " + response.status);
   }
@@ -706,7 +764,6 @@ function requirePublicUrl(value, label) {
 }
 
 function videoSeconds(providerId, model, value) {
-  if (providerId === "agnes" && value !== undefined && typeof value !== "string") throw new Error("Agnes seconds 必须以字符串传入，例如 \"5\"");
   const requested = value === undefined ? 5 : Number(value);
   const max = providerId === "doubao" ? (String(model).includes("2-0") ? 15 : 30) : VIDEO_SECONDS_MAX;
   if (!Number.isInteger(requested) || requested < 4 || requested > max) throw new Error(`${model} 时长须为 4-${max} 秒整数`);
@@ -716,7 +773,7 @@ function videoSeconds(providerId, model, value) {
 function videoSize(providerId, model, value) {
   if (providerId !== "doubao") return "720P";
   const size = String(value || "720P").toLowerCase();
-  const allowed = String(model).includes("2-5-flash") ? ["480p", "720p"] : String(model).includes("2-6") ? ["720p", "1080p", "4k"] : ["480p", "720p", "1080p", "4k"];
+  const allowed = String(model).includes("2-5-flash") ? ["480p", "720p"] : String(model).includes("2-6-flash") ? ["480p", "720p", "1080p"] : String(model).includes("2-6") ? ["720p", "1080p", "4k"] : String(model).includes("2-5") ? ["480p", "720p", "1080p", "4k"] : ["480p", "720p", "1080p", "4k"];
   if (!allowed.includes(size)) throw new Error(`${model} 不支持 ${size}，可选：${allowed.join("、")}`);
   return size;
 }
@@ -726,16 +783,20 @@ function providerVideoBody(provider, args, model) {
   const mode = String(args.mode || "text").trim();
   if (!prompt) throw new Error("prompt 不能为空");
   if (!["text", "keyframe", "reference"].includes(mode)) throw new Error("mode 只支持 text、keyframe 或 reference");
+  if (provider.id === "agnes" && mode === "keyframe" && (!args.first_frame || !args.last_frame)) throw new Error("Agnes 首尾帧模式需要同时提供首帧和尾帧");
+  if (provider.id === "agnes" && mode === "reference" && cleanUrlList(args.videos).length > 0) throw new Error("Agnes 当前不接受参考视频，请改用参考图片或音频");
   const images = cleanUrlList(args.images).map((item) => requirePublicUrl(item, "参考图片 URL"));
   const audios = cleanUrlList(args.audios).map((item) => requirePublicUrl(item, "参考音频 URL"));
   const videos = cleanUrlList(args.videos).map((item) => requirePublicUrl(item, "参考视频 URL"));
   const first = args.first_frame ? requirePublicUrl(args.first_frame, "首帧 URL") : "";
   const last = args.last_frame ? requirePublicUrl(args.last_frame, "尾帧 URL") : "";
   const seconds = videoSeconds(provider.id, model, args.seconds);
+  if (mode !== "keyframe" && (args.first_frame || args.last_frame)) throw new Error("first_frame / last_frame 只能用于 keyframe 模式");
+  if (mode !== "reference" && (images.length || audios.length || videos.length)) throw new Error("参考素材列表只能用于 reference 模式");
   if (provider.id === "doubao") {
     const content = [{ type: "text", text: prompt }];
     if (mode === "keyframe") {
-      if (!first) throw new Error("豆包首尾帧模式需要首帧 URL");
+      if (!first || !last) throw new Error("豆包首尾帧模式需要同时提供首帧和尾帧 URL");
       content.push({ type: "image_url", image_url: { url: first }, role: "first_frame" });
       if (last) content.push({ type: "image_url", image_url: { url: last }, role: "last_frame" });
     } else if (mode === "reference") {
@@ -744,6 +805,9 @@ function providerVideoBody(provider, args, model) {
       videos.forEach((url) => content.push({ type: "video_url", video_url: { url }, role: "reference_video" }));
       audios.forEach((url) => content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" }));
       if (String(model).includes("2-0") && !images.length && !videos.length) throw new Error("豆包 2.0 参考模式不能只传音频");
+      const imageLimit = String(model).includes("2-6") || String(model).includes("2-5") ? (String(model).includes("flash") ? 10 : 30) : 9;
+      const mediaLimit = String(model).includes("2-6") || String(model).includes("2-5") ? (String(model).includes("flash") ? 5 : 10) : 3;
+      if (images.length > imageLimit || videos.length > mediaLimit || audios.length > mediaLimit) throw new Error("参考素材数量超过所选 Seedance 模型上限");
     }
     return { path: "/contents/generations/tasks", body: { model, content, resolution: videoSize(provider.id, model, args.size), ratio: mode === "text" ? (args.aspect || "16:9") : "adaptive", duration: seconds, generate_audio: args.with_audio !== false, watermark: Boolean(args.watermark) } };
   }
@@ -775,7 +839,7 @@ async function createProviderVideoTask(args) {
   if (!taskId) throw new Error(provider.name + " 未返回任务 ID");
   const payloadData = result.payload && result.payload.data && typeof result.payload.data === "object" ? result.payload.data : result.payload;
   const videoId = provider.id === "agnes" ? String(payloadData.video_id || "") : "";
-  const record = { taskId, videoId: videoId || taskId, providerId: provider.id, keyId: result.keyId, model, prompt: String(args.prompt || ""), at: Date.now() };
+  const record = { taskId, videoId, providerId: provider.id, keyId: result.keyId, model, prompt: String(args.prompt || ""), at: Date.now() };
   videoTaskRegistry.set(taskId, record);
   return record;
 }
@@ -950,7 +1014,7 @@ async function getProviderUiStatus(providerId) {
     const runtime = providerState(providerId, record.id);
     keys.push({ id: record.id, label: record.label || "", enabled: record.enabled !== false, configured: Boolean(value), masked: maskProviderKey(value), cooling: runtime.cooldownUntil > Date.now(), cooldownSeconds: runtime.cooldownUntil > Date.now() ? Math.ceil((runtime.cooldownUntil - Date.now()) / 1000) : 0, calls: runtime.calls, successes: runtime.successes, failures: runtime.failures, lastError: runtime.lastError });
   }
-  return { id: provider.id, name: provider.name, enabled: provider.enabled, baseUrl: provider.baseUrl, keyStrategy: provider.keyStrategy, imageModels: provider.imageModels, videoModels: provider.videoModels, keys };
+  return { id: provider.id, name: provider.name, enabled: provider.enabled, baseUrl: provider.baseUrl, keyStrategy: provider.keyStrategy, imageModels: provider.imageModels, videoModels: provider.videoModels, supportsImage: PROVIDERS[providerId].image, supportsVideo: PROVIDERS[providerId].video, keys };
 }
 
 async function saveProviderSettings(args) {
@@ -979,12 +1043,23 @@ async function addProviderKey(args) {
   if (value.length > 8192) throw new Error("API Key 过长");
   const config = readConfig();
   const provider = config.providers[providerId];
-  const secretName = PROVIDER_SECRET_PREFIX + providerId + ":" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
+  const duplicateRecords = provider.keys.slice();
+  if (providerId === "agnes" && !duplicateRecords.some((item) => item.secretName === SECRET_KEY)) duplicateRecords.push({ secretName: SECRET_KEY });
+  for (const record of duplicateRecords) {
+    if (await readSecret(record.secretName) === value) throw new Error("这个 API Key 已添加");
+  }
+  const secretName = PROVIDER_SECRET_PREFIX + providerId + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 14);
+  if (secretName.length > 63 || !/^[A-Za-z0-9._-]+$/.test(secretName)) throw new Error("生成的加密密钥名称无效");
   const id = secretName.slice(PROVIDER_SECRET_PREFIX.length);
   await hostCall("host.secrets.set", { key: secretName, value });
   provider.keys.push({ id, label: typeof args.label === "string" ? args.label.trim().slice(0, 80) : "", secretName, enabled: true });
   provider.enabled = true;
-  writeConfig(config);
+  try {
+    writeConfig(config);
+  } catch (error) {
+    try { await hostCall("host.secrets.delete", { key: secretName }); } catch (cleanupError) {}
+    throw error;
+  }
   return getProviderUiStatus(providerId);
 }
 
@@ -998,12 +1073,20 @@ async function updateProviderKey(args) {
   if (!record && providerId === "agnes" && keyId === "legacy") {
     record = { id: "legacy", label: "旧 Agnes Key", secretName: SECRET_KEY, enabled: true };
     provider.keys.push(record);
+    writeConfig(config);
   }
   if (!record) throw new Error("找不到该 Key");
+  if (!["remove", "toggle", "clearCooldown"].includes(args.action)) throw new Error("未知 Key 操作");
   if (args.action === "remove") {
-    if (record) {
+    const previousKeys = provider.keys.slice();
+    provider.keys = provider.keys.filter((item) => item.id !== keyId);
+    writeConfig(config);
+    try {
       await hostCall("host.secrets.delete", { key: record.secretName });
-      provider.keys = provider.keys.filter((item) => item.id !== keyId);
+    } catch (error) {
+      provider.keys = previousKeys;
+      writeConfig(config);
+      throw error;
     }
   } else if (args.action === "toggle") {
     record.enabled = args.enabled !== false;
@@ -1021,9 +1104,45 @@ async function testProviderConnection(args) {
   const config = readConfig();
   const provider = config.providers[providerId];
   if (!provider || !PROVIDERS[providerId]) throw new Error("未知供应商");
-  const result = await readProviderJson(providerId, await providerModelsPath(provider), { method: "GET", timeoutMs: 20000 });
+  const baseUrl = args.baseUrl === undefined ? provider.baseUrl : validateProviderBaseUrl(args.baseUrl);
+  const testProvider = Object.assign({}, provider, { baseUrl });
+  const result = await readProviderJson(providerId, await providerModelsPath(testProvider), { method: "GET", timeoutMs: 20000, baseUrl, apiKey: args.apiKey, allowDisabled: true });
   const list = result.payload && Array.isArray(result.payload.data) ? result.payload.data : [];
   return { ok: true, provider: providerId, keyId: result.keyId, models: list.length };
+}
+
+function classifyProviderModels(payload, kind) {
+  const list = payload && Array.isArray(payload.data) ? payload.data : payload && Array.isArray(payload.models) ? payload.models : [];
+  const imagePattern = /image|images|picture|photo|seedream|dall[-_.]?e|flux|stable[-_.]?diffusion|sdxl|imagen|midjourney|(?:^|[-_.])u1(?:[.-][0-9])?(?:[-_.]|$)/i;
+  const videoPattern = /video|videos|seedance|sora|veo|kling|runway|hailuo|luma|pika|vidu|hunyuan|cogvideo|ltx[-_.]?video|(?:^|[-_.])wan(?:[-_.][0-9]|$)/i;
+  const pattern = kind === "image" ? imagePattern : videoPattern;
+  const mediaPattern = kind === "image" ? /image|images|picture|photo/i : /video|videos/i;
+  const ids = [];
+  for (const item of list) {
+    const id = typeof item === "string" ? item.trim() : item && typeof item === "object" ? String(item.id || item.model || item.name || "").trim() : "";
+    if (!id) continue;
+    const metadata = typeof item === "string" ? "" : JSON.stringify(item);
+    const hasMediaMetadata = /capabilit|modalit|output|task|type/i.test(metadata) && mediaPattern.test(metadata);
+    if (pattern.test(id) || hasMediaMetadata) {
+      if (!ids.includes(id)) ids.push(id);
+    }
+  }
+  return { models: ids, total: list.length };
+}
+
+async function fetchProviderModels(args) {
+  const providerId = String(args.provider || "").trim();
+  const kind = String(args.kind || "").trim();
+  const config = readConfig();
+  const provider = config.providers[providerId];
+  if (!provider || !PROVIDERS[providerId]) throw new Error("未知供应商");
+  if (!["image", "video"].includes(kind)) throw new Error("模型类型只支持 image 或 video");
+  if (!PROVIDERS[providerId][kind]) throw new Error(provider.name + (kind === "image" ? " 当前不支持图片模型" : " 当前不支持视频模型"));
+  const baseUrl = args.baseUrl === undefined ? provider.baseUrl : validateProviderBaseUrl(args.baseUrl);
+  const fetchProvider = Object.assign({}, provider, { baseUrl });
+  const result = await readProviderJson(providerId, await providerModelsPath(fetchProvider), { method: "GET", timeoutMs: 20000, baseUrl, apiKey: args.apiKey, allowDisabled: true });
+  const classified = classifyProviderModels(result.payload, kind);
+  return { ok: true, provider: providerId, kind, models: classified.models, total: classified.total };
 }
 
 async function handleUiStartVideo(args) {
@@ -1060,7 +1179,7 @@ const uiHandlers = {
     config.providers.agnes.baseUrl = baseUrl;
     if (args.apiKey) {
       const apiKey = String(args.apiKey).trim();
-      if (!apiKey || /[\\r\\n]/.test(apiKey)) throw new Error("API Key 格式无效");
+      if (!apiKey || /[\r\n]/.test(apiKey)) throw new Error("API Key 格式无效");
       await hostCall("host.secrets.set", { key: SECRET_KEY, value: apiKey });
       config.providers.agnes.enabled = true;
     }
@@ -1071,6 +1190,7 @@ const uiHandlers = {
   "ui.addProviderKey": addProviderKey,
   "ui.updateProviderKey": updateProviderKey,
   "ui.testProvider": testProviderConnection,
+  "ui.fetchProviderModels": fetchProviderModels,
   "ui.clearKey": async () => {
     await hostCall("host.secrets.delete", { key: SECRET_KEY });
     return { cleared: true };

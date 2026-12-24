@@ -8,6 +8,7 @@
     },
     "prompt": {
       "type": "string",
+      "minLength": 1,
       "description": "视频描述。建议包含主体、动作、场景、运镜、光照与风格；带首帧/参考图时说明什么在动、主体如何保持不变。"
     },
     "mode": {
@@ -40,7 +41,9 @@
     },
     "seconds": {
       "type": "integer",
-      "description": "视频时长（秒），允许 4-12，默认由服务端决定（5 秒）。"
+      "minimum": 4,
+      "maximum": 30,
+      "description": "视频时长（秒）。Agnes 为 4-12；豆包按模型可到 30 秒。"
     },
     "size": {
       "type": "string",
@@ -56,7 +59,9 @@
     },
     "wait_seconds": {
       "type": "integer",
-      "description": "在工具内等待任务完成的最长秒数，默认 90，上限 100。超时未完成会返回 task_id，随后可用 video_status 继续查询。"
+      "minimum": 0,
+      "maximum": 100,
+      "description": "在工具内等待任务完成的最长秒数，默认 90。超时未完成会返回 task_id，随后可用 video_status 继续查询。"
     },
     "save": {
       "type": "boolean",

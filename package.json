@@ -1,10 +1,11 @@
 {
   "name": "aicode-free-image-video",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "AiCode multi-provider free image and video plugin source",
   "scripts": {
     "build": "node scripts/build.cjs",
-    "check": "node scripts/check.cjs"
+    "check": "node scripts/check.cjs",
+    "test": "node tests/provider.mock.cjs"
   }
 }

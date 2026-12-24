@@ -3,6 +3,7 @@
   "properties": {
     "task_id": {
       "type": "string",
+      "minLength": 1,
       "description": "generate_video 返回的任务 ID。"
     },
     "provider": {
@@ -12,7 +13,9 @@
     },
     "wait_seconds": {
       "type": "integer",
-      "description": "等待任务完成的最长秒数，默认 30，上限 100。传 0 表示只查询一次当前状态。"
+      "minimum": 0,
+      "maximum": 100,
+      "description": "等待任务完成的最长秒数，默认 30。传 0 表示只查询一次当前状态。"
     },
     "save": {
       "type": "boolean",
