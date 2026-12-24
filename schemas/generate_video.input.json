@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "properties": {
+    "provider": {
+      "type": "string",
+      "enum": ["agnes", "doubao", "custom"],
+      "description": "可选供应商；不传时按模型自动选择。"
+    },
+    "prompt": {
+      "type": "string",
+      "description": "视频描述。建议包含主体、动作、场景、运镜、光照与风格；带首帧/参考图时说明什么在动、主体如何保持不变。"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["text", "keyframe", "reference"],
+      "description": "生成模式：text=文生视频；keyframe=首帧/尾帧过渡（需 first_frame 或 last_frame）；reference=参考素材（需 images/audios/videos）。默认 text。"
+    },
+    "first_frame": {
+      "type": "string",
+      "description": "keyframe 模式的首帧图片公网 URL。"
+    },
+    "last_frame": {
+      "type": "string",
+      "description": "keyframe 模式的尾帧图片公网 URL。"
+    },
+    "images": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "reference 模式的参考图片公网 URL 列表。"
+    },
+    "audios": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "reference 模式的参考音频公网 URL 列表。"
+    },
+    "videos": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "reference 模式的参考视频公网 URL 列表。"
+    },
+    "seconds": {
+      "type": "integer",
+      "description": "视频时长（秒），允许 4-12，默认由服务端决定（5 秒）。"
+    },
+    "size": {
+      "type": "string",
+      "description": "清晰度：Agnes 使用 720P；豆包可按模型使用 480p、720p、1080p 或 4k。"
+    },
+    "with_audio": {
+      "type": "boolean",
+      "description": "豆包 Seedance 是否生成同步音频，默认 true。"
+    },
+    "model": {
+      "type": "string",
+      "description": "可选模型名，默认 agnes-video-2.5-flash；同一网关还提供 agnes-video-2.5。"
+    },
+    "wait_seconds": {
+      "type": "integer",
+      "description": "在工具内等待任务完成的最长秒数，默认 90，上限 100。超时未完成会返回 task_id，随后可用 video_status 继续查询。"
+    },
+    "save": {
+      "type": "boolean",
+      "description": "任务完成时是否把视频下载到工作区，默认 true。"
+    },
+    "output_dir": {
+      "type": "string",
+      "description": "保存目录，绝对路径或相对于工作区的路径。默认使用插件配置中的目录。"
+    }
+  },
+  "required": ["prompt"]
+}

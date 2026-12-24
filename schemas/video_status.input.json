@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "generate_video 返回的任务 ID。"
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["agnes", "doubao", "custom"],
+      "description": "可选供应商；通常从插件历史记录恢复。"
+    },
+    "wait_seconds": {
+      "type": "integer",
+      "description": "等待任务完成的最长秒数，默认 30，上限 100。传 0 表示只查询一次当前状态。"
+    },
+    "save": {
+      "type": "boolean",
+      "description": "任务已完成时是否把视频下载到工作区，默认 true。"
+    },
+    "output_dir": {
+      "type": "string",
+      "description": "保存目录，绝对路径或相对于工作区的路径。默认使用插件配置中的目录。"
+    }
+  },
+  "required": ["task_id"]
+}

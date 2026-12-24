@@ -1,0 +1,79 @@
+{
+  "manifestVersion": 1,
+  "id": "agnes.free-media",
+  "name": {
+    "default": "Free Image & Video",
+    "zh-CN": "免费生图生视频"
+  },
+  "version": "1.1.0",
+  "publisher": "agnes",
+  "repository": "https://github.com/lianghuan2191-hub/aicode-video",
+  "description": {
+    "default": "A multi-provider image and video creation workspace for Agnes, SenseNova and Doubao Seedream/Seedance, with encrypted multi-key rotation and asynchronous task history.",
+    "zh-CN": "多供应商免费生图生视频工作台，支持 Agnes、商汤 SenseNova、豆包 Seedream/Seedance，提供加密多 Key 轮询、失败冷却、异步任务与作品历史。"
+  },
+  "license": "MIT",
+  "icon": "icons/free-media.png",
+  "engines": {
+    "pluginApi": "^1.0.0"
+  },
+  "runtime": {
+    "type": "javascript",
+    "entry": "dist/main.js",
+    "resident": true
+  },
+  "contributes": {
+    "tools": [
+      {
+        "id": "generate_image",
+        "title": {
+          "default": "Generate image",
+          "zh-CN": "生成图片"
+        },
+        "description": {
+          "default": "Generate or edit an image through a configured provider such as Agnes, SenseNova or Doubao Seedream. Supports public reference image URLs, encrypted multi-key rotation and saved workspace files.",
+          "zh-CN": "通过已配置的 Agnes、商汤 SenseNova 或豆包 Seedream 供应商文生图/参考图改造，支持公网参考图、加密多 Key 轮询和工作区保存。"
+        },
+        "inputSchema": "schemas/generate_image.input.json",
+        "handler": "tools.generateImage"
+      },
+      {
+        "id": "generate_video",
+        "title": {
+          "default": "Generate video",
+          "zh-CN": "生成视频"
+        },
+        "description": {
+          "default": "Create an asynchronous video task through a configured provider. Supports Agnes and Doubao Seedance text, first/last-frame and reference-material modes; returns a file or task_id.",
+          "zh-CN": "通过已配置的 Agnes 或豆包 Seedance 创建异步视频任务，支持文生、首尾帧和参考素材模式；返回视频文件或 task_id。"
+        },
+        "inputSchema": "schemas/generate_video.input.json",
+        "handler": "tools.generateVideo"
+      },
+      {
+        "id": "video_status",
+        "title": {
+          "default": "Check video task",
+          "zh-CN": "查询视频任务"
+        },
+        "description": {
+          "default": "Query a provider video task by task_id, optionally wait and download the finished video into the workspace.",
+          "zh-CN": "按 task_id 查询供应商视频任务状态，可等待完成并把视频下载到工作区。"
+        },
+        "inputSchema": "schemas/video_status.input.json",
+        "handler": "tools.videoStatus"
+      }
+    ],
+    "skills": [
+      {
+        "id": "agnes-image",
+        "file": "skills/agnes-image/SKILL.md"
+      },
+      {
+        "id": "agnes-video",
+        "file": "skills/agnes-video/SKILL.md"
+      }
+    ],
+    "configPage": "pages/config.html"
+  }
+}

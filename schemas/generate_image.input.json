@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "description": "图片描述。建议包含主体、场景、风格、光照、构图与质量要求；图生图时说明要改什么、要保留什么。"
+    },
+    "size": {
+      "type": "string",
+      "description": "输出尺寸：Agnes/SenseNova 用宽x高（默认 1024x768）；豆包 Seedream 支持 1K、1.5K、2K 或宽x高。"
+    },
+    "provider": {
+      "type": "string",
+      "enum": ["agnes", "sensenova", "doubao", "custom"],
+      "description": "可选供应商；不传时按模型自动选择。"
+    },
+    "model": {
+      "type": "string",
+      "description": "可选模型名；默认使用当前供应商的首个图片模型。"
+    },
+    "image_urls": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "图生图参考图片的公网可访问 URL 列表；不传则为文生图。"
+    },
+    "watermark": {
+      "type": "boolean",
+      "description": "豆包或商汤是否添加水印；默认由供应商决定。"
+    },
+    "save": {
+      "type": "boolean",
+      "description": "是否把生成的图片下载到工作区，默认 true。"
+    },
+    "output_dir": {
+      "type": "string",
+      "description": "保存目录，绝对路径或相对于工作区的路径。默认使用插件配置中的目录（agnes-media）。"
+    }
+  },
+  "required": ["prompt"]
+}

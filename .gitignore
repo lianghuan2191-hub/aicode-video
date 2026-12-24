@@ -1,0 +1,21 @@
+# Local environment, credentials, and AiCode workspace data
+.aicode/
+.env
+.env.*
+*.log
+config.local.json
+
+# Local environment and secrets
+.env
+.env.*
+*.log
+config.local.json
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Archive artifacts
+*.zip
