@@ -9,7 +9,7 @@ const readline = require("readline");
 const dns = require("dns").promises;
 const net = require("net");
 
-const PLUGIN_ID = "agnes.free-media";
+const PLUGIN_ID = "lianghuan2191-hub.free-media";
 const DATA_DIR = process.env.AICODE_DATA_DIR || path.join(os.homedir(), ".aicode", "plugins", "data", PLUGIN_ID);
 const WORKSPACE = process.env.AICODE_WORKSPACE || process.cwd();
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");

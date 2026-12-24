@@ -152,6 +152,13 @@ const runtimePath = path.join(rootDir, 'dist', 'main.js');
     const fetchedVideos = await invoke('ui.fetchProviderModels', { provider: 'agnes', kind: 'video' });
     if (fetchedImages.models.join(',') !== 'mock-image-alpha' || fetchedImages.total !== 3 || !calls.some(c => c.url === '/temporary/models' && c.auth === 'Bearer temporary-sense-key')) throw new Error('image model fetch/classification failed');
     if (fetchedVideos.models.join(',') !== 'mock-beta' || fetchedVideos.total !== 3) throw new Error('video model fetch/classification failed');
+    const configBeforeModelSave = await invoke('ui.getConfig');
+    const senseModels = configBeforeModelSave.providers.find(p => p.id === 'sensenova').imageModels;
+    const agnesVideoModels = configBeforeModelSave.providers.find(p => p.id === 'agnes').videoModels;
+    const savedImageModels = await invoke('ui.saveProvider', { provider: 'sensenova', imageModels: Array.from(new Set(senseModels.concat(fetchedImages.models))) });
+    const savedVideoModels = await invoke('ui.saveProvider', { provider: 'agnes', videoModels: Array.from(new Set(agnesVideoModels.concat(fetchedVideos.models))) });
+    const syncedConfig = await invoke('ui.getConfig');
+    if (!savedImageModels.imageModels.includes('mock-image-alpha') || !savedVideoModels.videoModels.includes('mock-beta') || !syncedConfig.providers.some(p => p.id === 'sensenova' && p.enabled && p.imageModels.includes('mock-image-alpha')) || !syncedConfig.providers.some(p => p.id === 'agnes' && p.enabled && p.videoModels.includes('mock-beta'))) throw new Error('fetched models were not persisted for creation model selectors');
     let unsupportedVideoModelsRejected = false;
     try { await invoke('ui.fetchProviderModels', { provider: 'sensenova', kind: 'video' }); } catch (error) { unsupportedVideoModelsRejected = /不支持视频模型/.test(error.message); }
     if (!unsupportedVideoModelsRejected) throw new Error('unsupported video model fetch was not rejected');

@@ -13,7 +13,7 @@ npm run check
 
 ## 本地开发者侧载
 
-将仓库目录复制到 `~/.aicode/plugin-dev/agnes.free-media/`，在 AiCode 的开发者侧载列表刷新、安装并启用。修改 `src/` 后运行 `npm run build`，然后重载插件。
+将仓库目录复制到 `~/.aicode/plugin-dev/lianghuan2191-hub.free-media/`，在 AiCode 的开发者侧载列表刷新、安装并启用。修改 `src/` 后运行 `npm run build`，然后重载插件。
 
 ## 凭据
 

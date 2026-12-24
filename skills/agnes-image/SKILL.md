@@ -5,7 +5,7 @@ description: 使用免费生图生视频插件通过已配置的 Agnes、商汤 
 
 # 免费生图
 
-调用 `plugin__agnes_free-media__generate_image` 生成图片。当前开箱支持：
+调用 `plugin__lianghuan2191-hub_free-media__generate_image` 生成图片。当前开箱支持：
 
 - `agnes`：agnes-image-2.1-flash、agnes-image-2.5-flash；
 - `sensenova`：sensenova-u1.5-lite、sensenova-u1.5-fast、sensenova-u1-fast；

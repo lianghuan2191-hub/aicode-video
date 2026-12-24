@@ -5,7 +5,7 @@ description: 使用免费生图生视频插件通过 Agnes 或豆包 Seedance �
 
 # 免费生视频
 
-调用 `plugin__agnes_free-media__generate_video` 创建任务，未完成时用 `plugin__agnes_free-media__video_status` 查询。工具的插件 ID 兼容原有 `agnes.free-media`，页面名称已经改为“免费生图生视频”。
+调用 `plugin__lianghuan2191-hub_free-media__generate_video` 创建任务，未完成时用 `plugin__lianghuan2191-hub_free-media__video_status` 查询。工具调用命名空间为 `plugin__lianghuan2191-hub_free-media__*`，页面名称为“免费生图生视频”。
 
 ## 当前供应商
 
